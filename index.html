@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e110e">
 <title>GlyphCast — ASCII Video Studio | Video ko aksharon mein badlo</title>
 <meta name="description" content="GlyphCast turns video, webcam and images into live ASCII art in your browser. Character sets, terminal colour modes, presets, PNG snapshot, WebM recording and copyable ASCII text. Nothing is uploaded.">
 <meta property="og:title" content="GlyphCast — ASCII Video Studio">
@@ -25,6 +26,7 @@
     <p class="sub">Apna video, webcam ya photo daalo — har frame live ASCII art ban jayega, bilkul purane terminal ki tarah, lekin premium style mein. Snapshot lo, WebM record karo, ya ASCII text copy karke kahin bhi chipka do.</p>
   </section>
 
+  <div class="workbench">
   <section class="studio reveal" aria-label="ASCII studio">
     <div class="tabs" role="tablist" aria-label="Choose a source">
       <button class="tab is-active" type="button" role="tab" id="tab-demo" aria-selected="true" aria-controls="panel-demo" data-source="demo">✦ Demo</button>
@@ -43,6 +45,7 @@
         <canvas id="stageCanvas" width="990" height="560" aria-label="Live ASCII art preview"></canvas>
         <div class="scanlines" aria-hidden="true"></div>
         <span class="stage-badge" id="stageBadge">Built-in demo scene</span>
+        <span class="smooth-badge" id="smoothBadge" hidden></span>
       </div>
     </div>
 
@@ -133,9 +136,10 @@
     <div class="card">
       <h2><span class="h-num">04</span> Fine-tune</h2>
       <label class="slider-row">
-        <span>Resolution <output id="colsOut" for="colsRange">110 cols</output></span>
-        <input type="range" id="colsRange" min="60" max="180" step="2" value="110" aria-label="ASCII columns, 60 to 180">
+        <span>Resolution <output id="colsOut" for="colsRange">76 cols</output></span>
+        <input type="range" id="colsRange" min="60" max="180" step="2" value="76" aria-label="ASCII columns, 60 to 180">
       </label>
+      <p class="slider-hint">Phone pe smooth playback ke liye auto quality khud adjust ho jati hai — slider tumhari pasand hai, stage pe asal cols dikhte hain.</p>
       <label class="slider-row">
         <span>Contrast <output id="contrastOut" for="contrastRange">110%</output></span>
         <input type="range" id="contrastRange" min="50" max="180" step="1" value="110" aria-label="Contrast percent">
@@ -161,10 +165,12 @@
     </div>
   </section>
 
+  </div>
+
   <section class="how reveal" aria-label="How it works">
     <div class="step"><span>1</span><h3>Frame sample hota hai</h3><p>Har frame ek chhote grid mein sikud jata hai — jitni columns tumne chuni, utne cells.</p></div>
     <div class="step"><span>2</span><h3>Brightness → akshar</h3><p>Har cell ki roshni napti hai; ujala hissa ghana akshar (@ █ ●), andhera hissa halka (· :).</p></div>
-    <div class="step"><span>3</span><h3>Glyphs draw hote hain</h3><p>Akshar canvas pe bante hain, 30 FPS tak — isiliye video jeeta-jagta ASCII ban jata hai.</p></div>
+    <div class="step"><span>3</span><h3>Glyphs draw hote hain</h3><p>Akshar canvas pe bante hain — phone pe auto quality playback smooth rakhti hai, isiliye video jeeta-jagta ASCII ban jata hai.</p></div>
     <div class="step privacy"><span>🔒</span><h3>Privacy pakki</h3><p>Video, photo aur camera kabhi browser se bahar nahi jate. Koi server nahi, koi upload nahi — settings sirf tumhare device pe save hoti hain.</p></div>
   </section>
 </main>

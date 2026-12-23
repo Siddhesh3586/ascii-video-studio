@@ -24,11 +24,17 @@ var COLOUR_MODES = {
 };
 
 var PRESETS = {
-  matrix:    { charset: 'classic', colour: 'green',     cols: 120, contrast: 130 },
-  amber:     { charset: 'blocks',  colour: 'amber',     cols: 84,  contrast: 120 },
-  newsprint: { charset: 'classic', colour: 'newsprint', cols: 130, contrast: 125 },
-  colourpop: { charset: 'blocks',  colour: 'colour',    cols: 110, contrast: 115 }
+  matrix:    { charset: 'classic', colour: 'green',     cols: 120, colsMobile: 84, contrast: 130 },
+  amber:     { charset: 'blocks',  colour: 'amber',     cols: 84,  colsMobile: 72, contrast: 120 },
+  newsprint: { charset: 'classic', colour: 'newsprint', cols: 130, colsMobile: 88, contrast: 125 },
+  colourpop: { charset: 'blocks',  colour: 'colour',    cols: 110, colsMobile: 76, contrast: 115 }
 };
+
+function presetCols(name, isMobile) {
+  var preset = PRESETS[name];
+  if (!preset) return isMobile ? 76 : 110;
+  return isMobile ? preset.colsMobile : preset.cols;
+}
 
 /* Character cells are taller than wide; this ratio keeps the
    ASCII output at the source's true aspect ratio. */
@@ -36,7 +42,10 @@ var CELL_W = 9;
 var CELL_H = 16;
 var CELL_RATIO = CELL_W / CELL_H; /* 0.5625 */
 var MAX_ROWS = 200;
-var FPS_CAP = 30;
+var FPS_CAP_DESKTOP = 30;
+var FPS_CAP_MOBILE = 24;
+var MIN_AUTO_COLS = 56;
+var AUTO_STEP = 12;
 
 /* ---------- pure helpers (unit-tested in Node) ---------- */
 
@@ -76,6 +85,28 @@ function rowsFor(cols, srcW, srcH) {
   return clamp(Math.round(cols * (srcH / srcW) * CELL_RATIO), 1, MAX_ROWS);
 }
 
+/* 256-entry lookup table so the render loop never calls
+   adjustValue() per cell; rebuilt only when sliders change. */
+function buildAdjustLut(contrast, brightness) {
+  var lut = new Uint8ClampedArray(256);
+  for (var i = 0; i < 256; i++) lut[i] = adjustValue(i, contrast, brightness);
+  return lut;
+}
+
+/* Adaptive quality: step effective columns down when FPS stays low,
+   back up toward the user's target when there is headroom. Pure so it
+   can be unit-tested; the loop supplies the streak durations. */
+function nextEffectiveCols(effective, target, fps, lowStreakMs, highStreakMs, fpsCap) {
+  var highMark = (fpsCap || FPS_CAP_DESKTOP) * 0.92;
+  if (fps < 18 && lowStreakMs >= 2000 && effective > MIN_AUTO_COLS) {
+    return Math.max(MIN_AUTO_COLS, effective - AUTO_STEP);
+  }
+  if (fps > highMark && highStreakMs >= 4000 && effective < target) {
+    return Math.min(target, effective + AUTO_STEP);
+  }
+  return effective;
+}
+
 function formatTime(sec) {
   if (!isFinite(sec) || sec < 0) return '0:00';
   var m = Math.floor(sec / 60);
@@ -88,7 +119,9 @@ if (typeof module !== 'undefined' && module.exports) {
     CHARSETS: CHARSETS, COLOUR_MODES: COLOUR_MODES, PRESETS: PRESETS,
     CELL_RATIO: CELL_RATIO, luminance: luminance, adjustValue: adjustValue,
     densityFor: densityFor, charForDensity: charForDensity,
-    charForLuminance: charForLuminance, rowsFor: rowsFor, formatTime: formatTime
+    charForLuminance: charForLuminance, rowsFor: rowsFor, formatTime: formatTime,
+    presetCols: presetCols, buildAdjustLut: buildAdjustLut,
+    nextEffectiveCols: nextEffectiveCols, MIN_AUTO_COLS: MIN_AUTO_COLS
   };
 }
 
@@ -117,15 +150,25 @@ if (typeof document !== 'undefined') (function init() {
   var snapshotBtn = $('snapshotBtn'), recordBtn = $('recordBtn'), copyBtn = $('copyBtn');
   var recordNote = $('recordNote'), exportMsg = $('exportMsg'), recordLink = $('recordLink');
   var recBadge = $('recBadge'), recBadgeTime = $('recBadgeTime');
+  var smoothBadge = $('smoothBadge');
 
   var reducedMotion = window.matchMedia &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* Phone-first defaults: small screen (or a low-memory device) starts
+     at fewer columns and a steadier frame cap so video stays smooth. */
+  var isSmallScreen = !!(window.matchMedia &&
+    window.matchMedia('(max-width: 720px)').matches) ||
+    (navigator.deviceMemory && navigator.deviceMemory <= 3);
+  var fpsCap = isSmallScreen ? FPS_CAP_MOBILE : FPS_CAP_DESKTOP;
+  var DEMO_W = isSmallScreen ? 480 : 640;
+  var DEMO_H = isSmallScreen ? 270 : 360;
 
   var state = {
     source: 'demo',
     charset: 'classic',
     colour: 'green',
-    cols: 110,
+    cols: isSmallScreen ? 76 : 110,
     contrast: 110,
     brightness: 0,
     invert: false,
@@ -135,13 +178,17 @@ if (typeof document !== 'undefined') (function init() {
     loop: true
   };
 
-  /* restore saved settings (never media) */
+  /* Restore saved settings (never media). v2: v1 saved 110 cols even on
+     phones, which stuttered — migrate style choices from v1 but take the
+     column default from the device. A v2 cols value is the user's own. */
   try {
-    var saved = JSON.parse(window.localStorage.getItem('glyphcast-settings-v1') || 'null');
+    var savedV2 = JSON.parse(window.localStorage.getItem('glyphcast-settings-v2') || 'null');
+    var saved = savedV2 ||
+      JSON.parse(window.localStorage.getItem('glyphcast-settings-v1') || 'null');
     if (saved) {
       if (CHARSETS[saved.charset]) state.charset = saved.charset;
       if (COLOUR_MODES[saved.colour]) state.colour = saved.colour;
-      if (saved.cols >= 60 && saved.cols <= 180) state.cols = saved.cols;
+      if (savedV2 && saved.cols >= 60 && saved.cols <= 180) state.cols = saved.cols;
       if (saved.contrast >= 50 && saved.contrast <= 180) state.contrast = saved.contrast;
       if (saved.brightness >= -60 && saved.brightness <= 60) state.brightness = saved.brightness;
       state.invert = !!saved.invert;
@@ -149,9 +196,14 @@ if (typeof document !== 'undefined') (function init() {
     }
   } catch (e) { /* private mode etc. — defaults are fine */ }
 
+  /* Effective columns actually rendered; auto quality may step this
+     below the user's target (state.cols) to keep playback smooth. */
+  var effectiveCols = state.cols;
+  var lowStreakSince = 0, highStreakSince = 0, animatedSince = 0;
+
   function saveSettings() {
     try {
-      window.localStorage.setItem('glyphcast-settings-v1', JSON.stringify({
+      window.localStorage.setItem('glyphcast-settings-v2', JSON.stringify({
         charset: state.charset, colour: state.colour, cols: state.cols,
         contrast: state.contrast, brightness: state.brightness,
         invert: state.invert, preset: state.preset
@@ -163,7 +215,7 @@ if (typeof document !== 'undefined') (function init() {
   var sampleCanvas = document.createElement('canvas');
   var sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
   var demoCanvas = document.createElement('canvas');
-  demoCanvas.width = 640; demoCanvas.height = 360;
+  demoCanvas.width = DEMO_W; demoCanvas.height = DEMO_H;
   var demoCtx = demoCanvas.getContext('2d');
 
   var imageSource = null, imageName = '', imageUrl = null;
@@ -173,11 +225,20 @@ if (typeof document !== 'undefined') (function init() {
   var needsRender = true;
   var lastGrid = [], lastCols = 0, lastRows = 0;
   var fpsEma = 0, lastFrameAt = 0, lastStatsAt = 0, lastRenderAt = 0;
+  var nextFrameAt = 0;
+  var stageOnScreen = true;
+  /* reused render buffers + caches (no per-frame allocation churn) */
+  var rowBuffer = new Array(180);
+  var adjustLut = null, lutContrast = null, lutBrightness = null;
+  var charLut = null, charLutKey = '';
+  var colourStyleCache = new Array(64);
 
   /* ---------- demo scene & placeholders ---------- */
 
   function drawDemoScene(t) {
     var c = demoCtx, W = 640, H = 360, i, x, y;
+    /* scene is authored at 640x360, scaled to the (smaller) phone canvas */
+    c.setTransform(DEMO_W / 640, 0, 0, DEMO_H / 360, 0, 0);
     c.fillStyle = '#11150f'; c.fillRect(0, 0, W, H);
 
     /* drifting brightness bars */
@@ -212,12 +273,13 @@ if (typeof document !== 'undefined') (function init() {
     /* bouncing warm orb with glow */
     var ox = 330 + Math.sin(t * 0.7) * 150;
     var oy = 306 - Math.abs(Math.sin(t * 1.6)) * 128;
-    var glow = c.createRadialGradient(ox, oy, 4, ox, oy, 96);
-    glow.addColorStop(0, 'rgba(255,214,150,0.95)');
-    glow.addColorStop(0.35, 'rgba(255,179,64,0.55)');
-    glow.addColorStop(1, 'rgba(255,179,64,0)');
-    c.fillStyle = glow;
+    /* layered glow circles — no per-frame gradient allocation */
+    c.fillStyle = 'rgba(255,179,64,0.16)';
     c.beginPath(); c.arc(ox, oy, 96, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(255,190,90,0.30)';
+    c.beginPath(); c.arc(ox, oy, 62, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(255,214,150,0.55)';
+    c.beginPath(); c.arc(ox, oy, 42, 0, Math.PI * 2); c.fill();
     c.fillStyle = '#fff3da';
     c.beginPath(); c.arc(ox, oy, 30, 0, Math.PI * 2); c.fill();
 
@@ -233,6 +295,7 @@ if (typeof document !== 'undefined') (function init() {
 
   function drawPlaceholder(symbol, line) {
     var c = demoCtx, W = 640, H = 360;
+    c.setTransform(DEMO_W / 640, 0, 0, DEMO_H / 360, 0, 0);
     c.fillStyle = '#11150f'; c.fillRect(0, 0, W, H);
     c.strokeStyle = 'rgba(242,236,221,0.14)'; c.lineWidth = 2;
     c.strokeRect(36, 36, W - 72, H - 72);
@@ -259,20 +322,60 @@ if (typeof document !== 'undefined') (function init() {
     }
     if (state.source === 'demo') {
       drawDemoScene(demoT);
-      return { el: demoCanvas, w: 640, h: 360, animated: state.demoPlaying };
+      return { el: demoCanvas, w: DEMO_W, h: DEMO_H, animated: state.demoPlaying };
     }
     if (state.source === 'video') drawPlaceholder('▶', 'Video chuno');
     else if (state.source === 'camera') drawPlaceholder('◉', 'Camera start karo');
     else drawPlaceholder('▦', 'Photo chuno');
-    return { el: demoCanvas, w: 640, h: 360, animated: false };
+    return { el: demoCanvas, w: DEMO_W, h: DEMO_H, animated: false };
+  }
+
+  /* Contrast/brightness LUT, rebuilt only when a slider changes. */
+  function ensureLut() {
+    if (!adjustLut || lutContrast !== state.contrast ||
+        lutBrightness !== state.brightness) {
+      adjustLut = buildAdjustLut(state.contrast, state.brightness);
+      lutContrast = state.contrast;
+      lutBrightness = state.brightness;
+    }
+    return adjustLut;
+  }
+
+  /* Luminance (0-255) -> glyph, cached per charset + flip direction. */
+  function ensureCharLut(mode) {
+    var flip = state.invert !== mode.darkOnLight;
+    var key = state.charset + (flip ? '|f' : '|n');
+    if (charLutKey !== key) {
+      var set = CHARSETS[state.charset];
+      charLut = new Array(256);
+      for (var i = 0; i < 256; i++) {
+        charLut[i] = charForDensity(densityFor(i, state.invert, mode.darkOnLight), set);
+      }
+      charLutKey = key;
+    }
+    return charLut;
+  }
+
+  function colourStyle(key) {
+    var style = colourStyleCache[key];
+    if (!style) {
+      var r = ((key >> 4) & 3) * 85;
+      var g = ((key >> 2) & 3) * 85;
+      var b = (key & 3) * 85;
+      style = 'rgb(' + r + ',' + g + ',' + b + ')';
+      colourStyleCache[key] = style;
+    }
+    return style;
   }
 
   function render() {
     var src = currentSource();
-    var cols = state.cols;
+    var cols = effectiveCols;
     var rows = rowsFor(cols, src.w, src.h);
     var mode = COLOUR_MODES[state.colour];
-    var charset = CHARSETS[state.charset];
+    var lut = ensureLut();
+    var chars = ensureCharLut(mode);
+    var isColour = state.colour === 'colour';
 
     if (stageCanvas.width !== cols * CELL_W || stageCanvas.height !== rows * CELL_H) {
       stageCanvas.width = cols * CELL_W;
@@ -305,64 +408,129 @@ if (typeof document !== 'undefined') (function init() {
     stageCtx.fillRect(0, 0, stageCanvas.width, stageCanvas.height);
     stageCtx.font = '15px ui-monospace, Menlo, Consolas, monospace';
     stageCtx.textBaseline = 'top';
+    if (!isColour) stageCtx.fillStyle = mode.fg;
 
     var grid = new Array(rows);
     for (var y = 0; y < rows; y++) {
-      var rowChars = '';
-      var runText = '', runKey = null, runStart = 0;
-      for (var x = 0; x < cols; x++) {
-        var p = (y * cols + x) * 4;
-        var r = adjustValue(data[p], state.contrast, state.brightness);
-        var g = adjustValue(data[p + 1], state.contrast, state.brightness);
-        var b = adjustValue(data[p + 2], state.contrast, state.brightness);
-        var density = densityFor(luminance(r, g, b), state.invert, mode.darkOnLight);
-        var ch = charForDensity(density, charset);
-        rowChars += ch;
-
-        var key;
-        if (state.colour === 'colour') {
-          /* quantize so neighbouring cells batch into runs */
-          key = 'c' + (r >> 4) + ',' + (g >> 4) + ',' + (b >> 4);
-        } else {
-          key = 'a' + Math.round(density * 6);
+      var rowBase = y * cols;
+      if (!isColour) {
+        /* Mono modes: ONE fillText per row at fixed alpha — glyph
+           density already encodes brightness. This is the big win:
+           rows of draw calls per frame instead of thousands of runs. */
+        for (var x = 0; x < cols; x++) {
+          var p = (rowBase + x) * 4;
+          var lum = (54 * lut[data[p]] + 182 * lut[data[p + 1]] +
+            19 * lut[data[p + 2]]) >> 8;
+          rowBuffer[x] = chars[lum];
         }
-        if (key !== runKey) {
-          if (runText) flushRun(runText, runKey, runStart, y, mode);
-          runText = ch; runKey = key; runStart = x;
-        } else {
-          runText += ch;
+        var rowText = rowBuffer.slice(0, cols).join('');
+        grid[y] = rowText;
+        stageCtx.fillText(rowText, 0, y * CELL_H + 1);
+      } else {
+        /* Full Colour: coarse 2-bit/channel quantization (64 colours,
+           poster-style) + numeric run keys so runs actually batch;
+           space-only runs are skipped. */
+        var runText = '', runKey = -1, runStart = 0, runHasGlyph = false;
+        var rowChars = '';
+        for (var cx = 0; cx < cols; cx++) {
+          var cp = (rowBase + cx) * 4;
+          var r = lut[data[cp]], g = lut[data[cp + 1]], b = lut[data[cp + 2]];
+          var clum = (54 * r + 182 * g + 19 * b) >> 8;
+          var ch = chars[clum];
+          rowChars += ch;
+          var key = ((r >> 6) << 4) | ((g >> 6) << 2) | (b >> 6);
+          if (key !== runKey) {
+            if (runText && runHasGlyph) {
+              stageCtx.fillStyle = colourStyle(runKey);
+              stageCtx.fillText(runText, runStart * CELL_W, y * CELL_H + 1);
+            }
+            runText = ch; runKey = key; runStart = cx;
+            runHasGlyph = ch !== ' ';
+          } else {
+            runText += ch;
+            if (ch !== ' ') runHasGlyph = true;
+          }
         }
+        if (runText && runHasGlyph) {
+          stageCtx.fillStyle = colourStyle(runKey);
+          stageCtx.fillText(runText, runStart * CELL_W, y * CELL_H + 1);
+        }
+        grid[y] = rowChars;
       }
-      if (runText) flushRun(runText, runKey, runStart, y, mode);
-      grid[y] = rowChars;
     }
-    stageCtx.globalAlpha = 1;
     lastGrid = grid; lastCols = cols; lastRows = rows;
     return src.animated;
   }
 
-  function flushRun(text, key, startX, y, mode) {
-    if (key.charAt(0) === 'c') {
-      var parts = key.slice(1).split(',');
-      stageCtx.globalAlpha = 1;
-      stageCtx.fillStyle = 'rgb(' + (parts[0] * 16 + 8) + ',' +
-        (parts[1] * 16 + 8) + ',' + (parts[2] * 16 + 8) + ')';
-    } else {
-      var bucket = Number(key.slice(1));
-      stageCtx.globalAlpha = 0.3 + 0.7 * (bucket / 6);
-      stageCtx.fillStyle = mode.fg;
-    }
-    stageCtx.fillText(text, startX * CELL_W, y * CELL_H + 1);
-  }
 
   /* ---------- main loop ---------- */
 
   var scrubbing = false;
+
+  /* Honest quality readout: slider shows the user's target columns;
+     if auto quality stepped below it, say so plainly. */
+  function updateQualityUI() {
+    if (effectiveCols < state.cols) {
+      colsOut.textContent = state.cols + ' → ' + effectiveCols + ' cols (auto)';
+      smoothBadge.textContent = 'Smooth mode · auto quality ' + effectiveCols + ' cols';
+      smoothBadge.hidden = false;
+    } else {
+      updateQualityUI();
+      if (isSmallScreen) {
+        smoothBadge.textContent = 'Smooth mode · ' + effectiveCols + ' cols';
+        smoothBadge.hidden = false;
+      } else {
+        smoothBadge.hidden = true;
+      }
+    }
+  }
+
+  function resetAutoQuality() {
+    effectiveCols = state.cols;
+    lowStreakSince = 0; highStreakSince = 0; animatedSince = 0;
+    updateQualityUI();
+  }
+
+  function adaptQuality(now) {
+    if (!animatedSince) { animatedSince = now; return; }
+    if (now - animatedSince < 1000 || !fpsEma) return; /* warm-up */
+    if (fpsEma < 18) {
+      if (!lowStreakSince) lowStreakSince = now;
+      highStreakSince = 0;
+    } else if (fpsEma > fpsCap * 0.92) {
+      if (!highStreakSince) highStreakSince = now;
+      lowStreakSince = 0;
+    } else {
+      lowStreakSince = 0; highStreakSince = 0;
+    }
+    var next = nextEffectiveCols(effectiveCols, state.cols, fpsEma,
+      lowStreakSince ? now - lowStreakSince : 0,
+      highStreakSince ? now - highStreakSince : 0, fpsCap);
+    if (next !== effectiveCols) {
+      effectiveCols = next;
+      lowStreakSince = 0; highStreakSince = 0;
+      updateQualityUI();
+      needsRender = true;
+    }
+  }
+
   function loop(now) {
     window.requestAnimationFrame(loop);
-    var interval = 1000 / FPS_CAP;
-    if (now - lastFrameAt < interval) return;
-    var dt = Math.min(0.1, (now - lastFrameAt) / 1000 || 0);
+    var interval = 1000 / fpsCap;
+
+    /* Pause when tab hidden or stage scrolled offscreen. */
+    if (document.hidden || !stageOnScreen) {
+      nextFrameAt = now + interval;
+      lastRenderAt = 0;
+      lowStreakSince = 0; highStreakSince = 0; animatedSince = 0;
+      return;
+    }
+
+    /* Accumulator pacing: steady cadence, no drift, no catch-up burst. */
+    if (now < nextFrameAt) return;
+    if (now - nextFrameAt > interval * 3) nextFrameAt = now + interval;
+    else nextFrameAt += interval;
+    var dt = lastFrameAt ? Math.min(0.1, (now - lastFrameAt) / 1000) : interval / 1000;
     lastFrameAt = now;
 
     if (state.source === 'demo' && state.demoPlaying) demoT += dt;
@@ -379,6 +547,8 @@ if (typeof document !== 'undefined') (function init() {
         fpsEma = fpsEma ? fpsEma * 0.85 + inst * 0.15 : inst;
       }
       lastRenderAt = now;
+      if (animated) adaptQuality(now);
+      else { animatedSince = 0; lowStreakSince = 0; highStreakSince = 0; }
     }
 
     if (state.source === 'video' && videoEl.duration && !scrubbing) {
@@ -390,7 +560,7 @@ if (typeof document !== 'undefined') (function init() {
       lastStatsAt = now;
       statGrid.textContent = lastCols + ' × ' + lastRows;
       statChars.textContent = (lastCols * lastRows).toLocaleString('en-IN');
-      statFps.textContent = animated ? String(Math.round(fpsEma || FPS_CAP)) : '—';
+      statFps.textContent = animated && fpsEma ? String(Math.round(fpsEma)) : '—';
     }
   }
 
@@ -447,6 +617,7 @@ if (typeof document !== 'undefined') (function init() {
     else if (name === 'video') setBadge(videoName || 'Video — file chuno', videoName || 'Video');
     else if (name === 'camera') setBadge(cameraStream ? 'Camera live' : 'Camera band hai', 'Camera');
     else setBadge(imageName || 'Image — photo chuno', imageName || 'Image');
+    lowStreakSince = 0; highStreakSince = 0; animatedSince = 0;
     needsRender = true;
   }
 
@@ -663,8 +834,9 @@ if (typeof document !== 'undefined') (function init() {
       state.preset = name;
       state.charset = preset.charset;
       state.colour = preset.colour;
-      state.cols = preset.cols;
+      state.cols = presetCols(name, isSmallScreen);
       state.contrast = preset.contrast;
+      resetAutoQuality();
       changed(false);
     });
   });
@@ -681,7 +853,9 @@ if (typeof document !== 'undefined') (function init() {
     });
   });
   colsRange.addEventListener('input', function () {
-    state.cols = Number(colsRange.value); changed(true);
+    state.cols = Number(colsRange.value);
+    resetAutoQuality();
+    changed(true);
   });
   contrastRange.addEventListener('input', function () {
     state.contrast = Number(contrastRange.value); changed(true);
@@ -770,7 +944,7 @@ if (typeof document !== 'undefined') (function init() {
           window.MediaRecorder.isTypeSupported(candidate)) mime = candidate;
     });
     try {
-      var stream = stageCanvas.captureStream(FPS_CAP);
+      var stream = stageCanvas.captureStream(fpsCap);
       recorder = new window.MediaRecorder(stream, mime ?
         { mimeType: mime, videoBitsPerSecond: 5000000 } :
         { videoBitsPerSecond: 5000000 });
@@ -808,6 +982,20 @@ if (typeof document !== 'undefined') (function init() {
       recBadgeTime.textContent = formatTime((Date.now() - recordStartedAt) / 1000);
     }, 250);
   });
+
+  /* ---------- pause when hidden / offscreen ---------- */
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) { nextFrameAt = 0; needsRender = true; }
+  });
+  if (typeof window.IntersectionObserver !== 'undefined') {
+    var stageWrap = document.querySelector('.stage-wrap');
+    if (stageWrap) {
+      new window.IntersectionObserver(function (entries) {
+        stageOnScreen = entries[0].isIntersecting;
+        if (stageOnScreen) { nextFrameAt = 0; needsRender = true; }
+      }, { threshold: 0.05 }).observe(stageWrap);
+    }
+  }
 
   /* ---------- go ---------- */
   syncUI();

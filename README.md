@@ -14,7 +14,9 @@ rebuilt as a premium web studio.
   camera stops when you switch tabs), and still-image upload
 - **Real ASCII engine:** each frame is sampled to a grid, luminance is
   mapped to characters with correct character-cell aspect ratio, drawn
-  on canvas at up to 30 FPS with live FPS / grid / chars-per-frame stats
+  on canvas with row-batched rendering, live measured FPS / grid /
+  chars-per-frame stats, and auto quality that steps resolution down
+  if a phone struggles, so playback stays smooth
 - **5 character sets:** Classic `@%#*+=-:.`, Blocks `█▓▒░`, Binary `10`,
   Dots `●•·`, Code `</>{}[]#*+=`
 - **5 colour modes:** Terminal Green, Amber, Newsprint (dark ink on
@@ -30,5 +32,6 @@ rebuilt as a premium web studio.
   browser; nothing is uploaded. Only style settings persist in
   `localStorage`
 
-Built with plain HTML, CSS and vanilla JavaScript. Mobile-first,
+Built with plain HTML, CSS and vanilla JavaScript. Mobile-first
+(sticky stage, phone-sized defaults, 24 FPS steady pacing on phones),
 no external fonts, libraries or network requests.
