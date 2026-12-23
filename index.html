@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GlyphCast — ASCII Video Studio | Video ko aksharon mein badlo</title>
+<meta name="description" content="GlyphCast turns video, webcam and images into live ASCII art in your browser. Character sets, terminal colour modes, presets, PNG snapshot, WebM recording and copyable ASCII text. Nothing is uploaded.">
+<meta property="og:title" content="GlyphCast — ASCII Video Studio">
+<meta property="og:description" content="Video ko aksharon mein badlo. Live ASCII art from video, camera or image — 100% in-browser, kuch upload nahi hota.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b120c'/%3E%3Ctext x='32' y='44' font-family='monospace' font-size='36' font-weight='700' fill='%2352e88a' text-anchor='middle'%3E%40%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+<header class="topbar">
+  <a class="brand" href="#" aria-label="GlyphCast home"><span class="brand-mark" aria-hidden="true">@</span> GlyphCast</a>
+  <span class="pill"><span class="dot" aria-hidden="true"></span>100% in-browser · kuch upload nahi hota</span>
+</header>
+
+<main>
+  <section class="hero reveal">
+    <p class="eyebrow">ASCII VIDEO STUDIO</p>
+    <h1>Video ko <em>aksharon</em> mein badlo.</h1>
+    <p class="sub">Apna video, webcam ya photo daalo — har frame live ASCII art ban jayega, bilkul purane terminal ki tarah, lekin premium style mein. Snapshot lo, WebM record karo, ya ASCII text copy karke kahin bhi chipka do.</p>
+  </section>
+
+  <section class="studio reveal" aria-label="ASCII studio">
+    <div class="tabs" role="tablist" aria-label="Choose a source">
+      <button class="tab is-active" type="button" role="tab" id="tab-demo" aria-selected="true" aria-controls="panel-demo" data-source="demo">✦ Demo</button>
+      <button class="tab" type="button" role="tab" id="tab-video" aria-selected="false" aria-controls="panel-video" data-source="video">▶ Video</button>
+      <button class="tab" type="button" role="tab" id="tab-camera" aria-selected="false" aria-controls="panel-camera" data-source="camera">◉ Camera</button>
+      <button class="tab" type="button" role="tab" id="tab-image" aria-selected="false" aria-controls="panel-image" data-source="image">▦ Image</button>
+    </div>
+
+    <div class="stage-wrap">
+      <div class="stage-chrome" aria-hidden="true">
+        <span class="chrome-dots"><i></i><i></i><i></i></span>
+        <span class="chrome-title">glyphcast — live stage</span>
+        <span class="chrome-rec" id="recBadge" hidden><i></i>REC <b id="recBadgeTime">0:00</b></span>
+      </div>
+      <div class="stage" id="stage">
+        <canvas id="stageCanvas" width="990" height="560" aria-label="Live ASCII art preview"></canvas>
+        <div class="scanlines" aria-hidden="true"></div>
+        <span class="stage-badge" id="stageBadge">Built-in demo scene</span>
+      </div>
+    </div>
+
+    <div class="stats" aria-label="Render statistics">
+      <div class="stat"><span>Source</span><b id="statSource">Demo scene</b></div>
+      <div class="stat"><span>Output grid</span><b id="statGrid">— × —</b></div>
+      <div class="stat"><span>FPS</span><b id="statFps">—</b></div>
+      <div class="stat"><span>Chars / frame</span><b id="statChars">—</b></div>
+    </div>
+
+    <div class="panel is-active" role="tabpanel" id="panel-demo" aria-labelledby="tab-demo">
+      <div class="panel-row">
+        <p><strong>Built-in demo scene</strong> — bina upload, bina permission ke ASCII turant chal raha hai. Apna video ya camera try karne ke liye upar tab badlo.</p>
+        <button class="btn ghost" id="demoPlayBtn" type="button" aria-pressed="true">⏸ Demo roko</button>
+      </div>
+    </div>
+
+    <div class="panel" role="tabpanel" id="panel-video" aria-labelledby="tab-video" hidden>
+      <label class="dropzone" id="videoDrop">
+        <input type="file" id="videoInput" accept="video/*" aria-label="Choose a video file">
+        <span class="dz-icon" aria-hidden="true">▶</span>
+        <span><strong>Video yahan drop karo</strong> ya tap karke chuno<br><small>MP4 / WebM / MOV — file browser se bahar nahi jayegi</small></span>
+      </label>
+      <p class="error" id="videoError" role="alert" hidden></p>
+      <div class="transport" id="videoTransport" hidden>
+        <button class="btn primary" id="playPauseBtn" type="button">⏸ Pause</button>
+        <label class="seek-wrap"><span class="sr-only">Seek</span>
+          <input type="range" id="seekBar" min="0" max="1000" value="0" step="1" aria-label="Seek through video">
+        </label>
+        <span class="time" id="timeLabel">0:00 / 0:00</span>
+        <button class="btn ghost toggle" id="loopBtn" type="button" aria-pressed="true">↻ Loop</button>
+        <button class="btn ghost toggle" id="muteBtn" type="button" aria-pressed="false">🔊 Sound on</button>
+      </div>
+      <video id="videoEl" playsinline loop hidden></video>
+    </div>
+
+    <div class="panel" role="tabpanel" id="panel-camera" aria-labelledby="tab-camera" hidden>
+      <div class="panel-row">
+        <p><strong>Webcam ASCII</strong> — camera tabhi chalega jab tum start dabaaoge. Tab badalte hi camera band ho jata hai.</p>
+        <div class="panel-actions">
+          <button class="btn primary" id="cameraBtn" type="button">◉ Camera start karo</button>
+          <button class="btn ghost toggle" id="mirrorBtn" type="button" aria-pressed="true">⇋ Mirror on</button>
+        </div>
+      </div>
+      <p class="error" id="cameraError" role="alert" hidden></p>
+      <video id="cameraEl" playsinline muted hidden></video>
+    </div>
+
+    <div class="panel" role="tabpanel" id="panel-image" aria-labelledby="tab-image" hidden>
+      <label class="dropzone" id="imageDrop">
+        <input type="file" id="imageInput" accept="image/*" aria-label="Choose an image file">
+        <span class="dz-icon" aria-hidden="true">▦</span>
+        <span><strong>Photo yahan drop karo</strong> ya tap karke chuno<br><small>JPG / PNG / WebP — ASCII poster ban jayega, snapshot ya copy kar lo</small></span>
+      </label>
+      <p class="error" id="imageError" role="alert" hidden></p>
+    </div>
+  </section>
+
+  <section class="controls reveal" aria-label="Style controls">
+    <div class="card">
+      <h2><span class="h-num">01</span> Presets <small>ek tap, poora look</small></h2>
+      <div class="chip-row" id="presetRow">
+        <button class="chip preset" type="button" data-preset="matrix" aria-pressed="false">▚ Matrix Terminal</button>
+        <button class="chip preset" type="button" data-preset="amber" aria-pressed="false">▞ Retro Amber</button>
+        <button class="chip preset" type="button" data-preset="newsprint" aria-pressed="false">▤ Newsprint</button>
+        <button class="chip preset" type="button" data-preset="colourpop" aria-pressed="false">▦ Colour Pop</button>
+      </div>
+
+      <h2><span class="h-num">02</span> Character set</h2>
+      <div class="chip-row" id="charsetRow">
+        <button class="chip" type="button" data-charset="classic" aria-pressed="true">Classic <code>@%#*+=</code></button>
+        <button class="chip" type="button" data-charset="blocks" aria-pressed="false">Blocks <code>█▓▒░</code></button>
+        <button class="chip" type="button" data-charset="binary" aria-pressed="false">Binary <code>1010</code></button>
+        <button class="chip" type="button" data-charset="dots" aria-pressed="false">Dots <code>●•·</code></button>
+        <button class="chip" type="button" data-charset="code" aria-pressed="false">Code <code>&lt;/&gt;{}</code></button>
+      </div>
+
+      <h2><span class="h-num">03</span> Colour mode</h2>
+      <div class="chip-row" id="colourRow">
+        <button class="chip swatch-green" type="button" data-colour="green" aria-pressed="true"><i aria-hidden="true"></i>Terminal Green</button>
+        <button class="chip swatch-amber" type="button" data-colour="amber" aria-pressed="false"><i aria-hidden="true"></i>Amber</button>
+        <button class="chip swatch-newsprint" type="button" data-colour="newsprint" aria-pressed="false"><i aria-hidden="true"></i>Newsprint</button>
+        <button class="chip swatch-colour" type="button" data-colour="colour" aria-pressed="false"><i aria-hidden="true"></i>Full Colour</button>
+        <button class="chip swatch-gray" type="button" data-colour="gray" aria-pressed="false"><i aria-hidden="true"></i>Grayscale</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="h-num">04</span> Fine-tune</h2>
+      <label class="slider-row">
+        <span>Resolution <output id="colsOut" for="colsRange">110 cols</output></span>
+        <input type="range" id="colsRange" min="60" max="180" step="2" value="110" aria-label="ASCII columns, 60 to 180">
+      </label>
+      <label class="slider-row">
+        <span>Contrast <output id="contrastOut" for="contrastRange">110%</output></span>
+        <input type="range" id="contrastRange" min="50" max="180" step="1" value="110" aria-label="Contrast percent">
+      </label>
+      <label class="slider-row">
+        <span>Brightness <output id="brightnessOut" for="brightnessRange">0</output></span>
+        <input type="range" id="brightnessRange" min="-60" max="60" step="1" value="0" aria-label="Brightness adjustment">
+      </label>
+      <div class="panel-row invert-row">
+        <p><strong>Invert</strong><br><small>Ujale hisse khaali, andhere hisse ghane</small></p>
+        <button class="switch" id="invertBtn" type="button" role="switch" aria-checked="false" aria-label="Invert ASCII density"><i aria-hidden="true"></i></button>
+      </div>
+
+      <h2><span class="h-num">05</span> Export <small>frame pakdo</small></h2>
+      <div class="export-row">
+        <button class="btn primary" id="snapshotBtn" type="button">⬇ Snapshot PNG</button>
+        <button class="btn ghost" id="recordBtn" type="button" aria-pressed="false">● Record WebM</button>
+        <button class="btn ghost" id="copyBtn" type="button">⧉ ASCII copy</button>
+      </div>
+      <p class="export-note" id="recordNote"></p>
+      <p class="export-msg" id="exportMsg" aria-live="polite"></p>
+      <a class="btn download" id="recordLink" href="#" download="glyphcast-recording.webm" hidden>⬇ Recording download karo</a>
+    </div>
+  </section>
+
+  <section class="how reveal" aria-label="How it works">
+    <div class="step"><span>1</span><h3>Frame sample hota hai</h3><p>Har frame ek chhote grid mein sikud jata hai — jitni columns tumne chuni, utne cells.</p></div>
+    <div class="step"><span>2</span><h3>Brightness → akshar</h3><p>Har cell ki roshni napti hai; ujala hissa ghana akshar (@ █ ●), andhera hissa halka (· :).</p></div>
+    <div class="step"><span>3</span><h3>Glyphs draw hote hain</h3><p>Akshar canvas pe bante hain, 30 FPS tak — isiliye video jeeta-jagta ASCII ban jata hai.</p></div>
+    <div class="step privacy"><span>🔒</span><h3>Privacy pakki</h3><p>Video, photo aur camera kabhi browser se bahar nahi jate. Koi server nahi, koi upload nahi — settings sirf tumhare device pe save hoti hain.</p></div>
+  </section>
+</main>
+
+<footer>
+  <p>GlyphCast — ASCII Video Studio · Terminal wali feeling, browser wali aasaani. <span aria-hidden="true">@%#*+=-:.</span></p>
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>
