@@ -46,6 +46,11 @@ var FPS_CAP_DESKTOP = 30;
 var FPS_CAP_MOBILE = 24;
 var MIN_AUTO_COLS = 56;
 var AUTO_STEP = 12;
+/* Total rendered-cell budget: portrait sources have many more rows,
+   so columns alone do not bound the cost. Effective columns are also
+   capped so cols*rows stays within budget (phone / desktop). */
+var CELL_BUDGET_MOBILE = 3600;
+var CELL_BUDGET_DESKTOP = 6500;
 
 /* ---------- pure helpers (unit-tested in Node) ---------- */
 
@@ -85,6 +90,20 @@ function rowsFor(cols, srcW, srcH) {
   return clamp(Math.round(cols * (srcH / srcW) * CELL_RATIO), 1, MAX_ROWS);
 }
 
+/* Largest column count <= requested whose grid fits the cell budget
+   for this source aspect. Portrait 9:16 at 76 cols would be 76x76 =
+   5776 cells; on a phone budget of 3600 this returns 60 (60x60). */
+function colsWithinCellBudget(requestedCols, srcW, srcH, cellBudget) {
+  if (!srcW || !srcH || !cellBudget) return requestedCols;
+  var factor = (srcH / srcW) * CELL_RATIO; /* rows per column */
+  var cols = Math.min(requestedCols, Math.floor(Math.sqrt(cellBudget / factor)));
+  if (cols < 1) cols = 1;
+  while (cols > 1 && cols * rowsFor(cols, srcW, srcH) > cellBudget) cols--;
+  while (cols < requestedCols &&
+      (cols + 1) * rowsFor(cols + 1, srcW, srcH) <= cellBudget) cols++;
+  return cols;
+}
+
 /* 256-entry lookup table so the render loop never calls
    adjustValue() per cell; rebuilt only when sliders change. */
 function buildAdjustLut(contrast, brightness) {
@@ -121,7 +140,10 @@ if (typeof module !== 'undefined' && module.exports) {
     densityFor: densityFor, charForDensity: charForDensity,
     charForLuminance: charForLuminance, rowsFor: rowsFor, formatTime: formatTime,
     presetCols: presetCols, buildAdjustLut: buildAdjustLut,
-    nextEffectiveCols: nextEffectiveCols, MIN_AUTO_COLS: MIN_AUTO_COLS
+    nextEffectiveCols: nextEffectiveCols, MIN_AUTO_COLS: MIN_AUTO_COLS,
+    colsWithinCellBudget: colsWithinCellBudget,
+    CELL_BUDGET_MOBILE: CELL_BUDGET_MOBILE,
+    CELL_BUDGET_DESKTOP: CELL_BUDGET_DESKTOP
   };
 }
 
@@ -151,6 +173,9 @@ if (typeof document !== 'undefined') (function init() {
   var recordNote = $('recordNote'), exportMsg = $('exportMsg'), recordLink = $('recordLink');
   var recBadge = $('recBadge'), recBadgeTime = $('recBadgeTime');
   var smoothBadge = $('smoothBadge');
+  var stageEl = $('stage');
+  var stageWrapEl = document.querySelector('.stage-wrap');
+  var previewToggleBtn = $('previewToggleBtn');
 
   var reducedMotion = window.matchMedia &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -199,6 +224,9 @@ if (typeof document !== 'undefined') (function init() {
   /* Effective columns actually rendered; auto quality may step this
      below the user's target (state.cols) to keep playback smooth. */
   var effectiveCols = state.cols;
+  var renderedCols = 0; /* actual cols after the cell budget, set in render() */
+  var lastStageBg = '';
+  var videoLoaded = false;
   var lowStreakSince = 0, highStreakSince = 0, animatedSince = 0;
 
   function saveSettings() {
@@ -370,7 +398,12 @@ if (typeof document !== 'undefined') (function init() {
 
   function render() {
     var src = currentSource();
-    var cols = effectiveCols;
+    var cols = colsWithinCellBudget(effectiveCols, src.w, src.h,
+      isSmallScreen ? CELL_BUDGET_MOBILE : CELL_BUDGET_DESKTOP);
+    if (cols !== renderedCols) {
+      renderedCols = cols;
+      updateQualityUI();
+    }
     var rows = rowsFor(cols, src.w, src.h);
     var mode = COLOUR_MODES[state.colour];
     var lut = ensureLut();
@@ -403,6 +436,11 @@ if (typeof document !== 'undefined') (function init() {
       return; /* tainted canvas should not happen for local sources */
     }
 
+    if (lastStageBg !== mode.bg) {
+      /* letterbox area around the contained canvas matches the mode */
+      stageEl.style.background = mode.bg;
+      lastStageBg = mode.bg;
+    }
     stageCtx.globalAlpha = 1;
     stageCtx.fillStyle = mode.bg;
     stageCtx.fillRect(0, 0, stageCanvas.width, stageCanvas.height);
@@ -470,14 +508,15 @@ if (typeof document !== 'undefined') (function init() {
   /* Honest quality readout: slider shows the user's target columns;
      if auto quality stepped below it, say so plainly. */
   function updateQualityUI() {
-    if (effectiveCols < state.cols) {
-      colsOut.textContent = state.cols + ' → ' + effectiveCols + ' cols (auto)';
-      smoothBadge.textContent = 'Smooth mode · auto quality ' + effectiveCols + ' cols';
+    var shown = renderedCols ? Math.min(renderedCols, effectiveCols) : effectiveCols;
+    if (shown < state.cols) {
+      colsOut.textContent = state.cols + ' → ' + shown + ' cols (auto)';
+      smoothBadge.textContent = 'Smooth mode · auto quality ' + shown + ' cols';
       smoothBadge.hidden = false;
     } else {
-      updateQualityUI();
+      colsOut.textContent = state.cols + ' cols';
       if (isSmallScreen) {
-        smoothBadge.textContent = 'Smooth mode · ' + effectiveCols + ' cols';
+        smoothBadge.textContent = 'Smooth mode · ' + shown + ' cols';
         smoothBadge.hidden = false;
       } else {
         smoothBadge.hidden = true;
@@ -580,7 +619,7 @@ if (typeof document !== 'undefined') (function init() {
     colsRange.value = String(state.cols);
     contrastRange.value = String(state.contrast);
     brightnessRange.value = String(state.brightness);
-    colsOut.textContent = state.cols + ' cols';
+    updateQualityUI();
     contrastOut.textContent = state.contrast + '%';
     brightnessOut.textContent = (state.brightness > 0 ? '+' : '') + state.brightness;
     invertBtn.setAttribute('aria-checked', state.invert ? 'true' : 'false');
@@ -618,6 +657,9 @@ if (typeof document !== 'undefined') (function init() {
     else if (name === 'camera') setBadge(cameraStream ? 'Camera live' : 'Camera band hai', 'Camera');
     else setBadge(imageName || 'Image — photo chuno', imageName || 'Image');
     lowStreakSince = 0; highStreakSince = 0; animatedSince = 0;
+    /* transport lives in the sticky stage now, so the hidden panel no
+       longer hides it — show it only for a loaded video on its tab */
+    videoTransport.hidden = !(name === 'video' && videoLoaded);
     needsRender = true;
   }
 
@@ -656,7 +698,8 @@ if (typeof document !== 'undefined') (function init() {
     videoName = file.name;
     videoEl.src = videoUrl;
     videoEl.loop = state.loop;
-    videoTransport.hidden = false;
+    videoLoaded = true;
+    videoTransport.hidden = state.source !== 'video';
     setBadge(videoName, videoName);
     var attempt = videoEl.play();
     if (attempt && attempt.catch) {
@@ -705,7 +748,7 @@ if (typeof document !== 'undefined') (function init() {
     loopBtn.setAttribute('aria-pressed', state.loop ? 'true' : 'false');
   });
   function syncMuteBtn() {
-    muteBtn.textContent = videoEl.muted ? '🔇 Muted' : '🔊 Sound on';
+    muteBtn.textContent = videoEl.muted ? '🔇' : '🔊';
     muteBtn.setAttribute('aria-pressed', videoEl.muted ? 'true' : 'false');
   }
   muteBtn.addEventListener('click', function () {
@@ -983,6 +1026,16 @@ if (typeof document !== 'undefined') (function init() {
     }, 250);
   });
 
+  /* ---------- preview size toggle (mobile) ---------- */
+  if (previewToggleBtn && stageWrapEl) {
+    previewToggleBtn.addEventListener('click', function () {
+      var expanded = stageWrapEl.classList.toggle('is-expanded');
+      previewToggleBtn.setAttribute('aria-pressed', expanded ? 'true' : 'false');
+      previewToggleBtn.textContent = expanded ? '⛶ Chhota karo' : '⛶ Bada preview';
+      needsRender = true;
+    });
+  }
+
   /* ---------- pause when hidden / offscreen ---------- */
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) { nextFrameAt = 0; needsRender = true; }
@@ -1003,5 +1056,6 @@ if (typeof document !== 'undefined') (function init() {
   syncMuteBtn();
   switchSource('demo');
   render();
+  updateQualityUI();
   window.requestAnimationFrame(loop);
 })();

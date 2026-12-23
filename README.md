@@ -32,6 +32,11 @@ rebuilt as a premium web studio.
   browser; nothing is uploaded. Only style settings persist in
   `localStorage`
 
-Built with plain HTML, CSS and vanilla JavaScript. Mobile-first
-(sticky stage, phone-sized defaults, 24 FPS steady pacing on phones),
-no external fonts, libraries or network requests.
+Built with plain HTML, CSS and vanilla JavaScript. Mobile-first: a
+compact sticky preview (30dvh, expandable to 58dvh with the
+"Bada preview" toggle) keeps the preset/charset/colour/slider edit
+options visible and tappable below it while a video plays, with the
+play/seek/loop/mute transport pinned inside the stage; phone-sized
+defaults, a rendered-cell budget for portrait video, and 24 FPS
+steady pacing on phones. No external fonts, libraries or network
+requests.

@@ -36,9 +36,10 @@
     </div>
 
     <div class="stage-wrap">
-      <div class="stage-chrome" aria-hidden="true">
-        <span class="chrome-dots"><i></i><i></i><i></i></span>
-        <span class="chrome-title">glyphcast — live stage</span>
+      <div class="stage-chrome">
+        <span class="chrome-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="chrome-title" aria-hidden="true">glyphcast — live stage</span>
+        <button class="chrome-toggle" id="previewToggleBtn" type="button" aria-pressed="false" aria-label="Preview bada ya chhota karo">⛶ Bada preview</button>
         <span class="chrome-rec" id="recBadge" hidden><i></i>REC <b id="recBadgeTime">0:00</b></span>
       </div>
       <div class="stage" id="stage">
@@ -46,6 +47,15 @@
         <div class="scanlines" aria-hidden="true"></div>
         <span class="stage-badge" id="stageBadge">Built-in demo scene</span>
         <span class="smooth-badge" id="smoothBadge" hidden></span>
+      </div>
+      <div class="transport" id="videoTransport" hidden>
+        <button class="btn primary" id="playPauseBtn" type="button" aria-label="Play ya pause">⏸ Pause</button>
+        <label class="seek-wrap"><span class="sr-only">Seek</span>
+          <input type="range" id="seekBar" min="0" max="1000" value="0" step="1" aria-label="Seek through video">
+        </label>
+        <span class="time" id="timeLabel">0:00 / 0:00</span>
+        <button class="btn ghost toggle" id="loopBtn" type="button" aria-pressed="true" aria-label="Loop on ya off" title="Loop">↻</button>
+        <button class="btn ghost toggle" id="muteBtn" type="button" aria-pressed="false" aria-label="Sound on ya mute" title="Sound">🔊</button>
       </div>
     </div>
 
@@ -70,15 +80,6 @@
         <span><strong>Video yahan drop karo</strong> ya tap karke chuno<br><small>MP4 / WebM / MOV — file browser se bahar nahi jayegi</small></span>
       </label>
       <p class="error" id="videoError" role="alert" hidden></p>
-      <div class="transport" id="videoTransport" hidden>
-        <button class="btn primary" id="playPauseBtn" type="button">⏸ Pause</button>
-        <label class="seek-wrap"><span class="sr-only">Seek</span>
-          <input type="range" id="seekBar" min="0" max="1000" value="0" step="1" aria-label="Seek through video">
-        </label>
-        <span class="time" id="timeLabel">0:00 / 0:00</span>
-        <button class="btn ghost toggle" id="loopBtn" type="button" aria-pressed="true">↻ Loop</button>
-        <button class="btn ghost toggle" id="muteBtn" type="button" aria-pressed="false">🔊 Sound on</button>
-      </div>
       <video id="videoEl" playsinline loop hidden></video>
     </div>
 
