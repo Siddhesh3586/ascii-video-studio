@@ -1,0 +1,18 @@
+/* UNIQUE IDENTITY: CRT Broadcast Studio — phosphor mono, square broadcast chrome, REC red, charset rail. */
+body{font-family:var(--mono)}
+.topbar{border-bottom:3px solid var(--green);background:#0a0d0a}
+.brand{text-transform:uppercase;letter-spacing:.08em}
+.eyebrow{color:var(--amber);letter-spacing:.22em}
+.eyebrow::before{content:"\25CF REC  ";color:var(--red)}
+h1{text-transform:uppercase;letter-spacing:-.01em}
+.card,.panel,.stage-wrap,.dropzone{border-radius:2px!important;border:2px solid var(--line)}
+.stage-wrap{outline:3px solid #000;box-shadow:0 0 0 2px var(--green-deep),0 18px 40px rgba(0,0,0,.55)}
+.stage-chrome{background:#050705;border-bottom:2px solid var(--green-deep);text-transform:uppercase;letter-spacing:.1em}
+.btn,.chip,.tab,.preset,.pill{border-radius:2px!important;text-transform:uppercase;letter-spacing:.05em}
+.btn.primary{background:var(--green);color:#04150a}
+.chip.is-active,.preset.is-active,.tab.is-active{background:var(--amber);color:#1c1200;border-color:var(--amber)}
+input[type=range]{accent-color:var(--green)}
+.stats,.stat{font-family:var(--mono)}
+.stat b{color:var(--green)}
+.scanlines{opacity:.55}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
